@@ -60,7 +60,7 @@ alert-escalation-policy, retry-strategy), CLI (test, deploy, env, environment-va
 
 ## 3. Reproducing with the customer's code, unchanged (12:55 pm)
 
-Both spec files were saved exactly as sent (tabs and all) and committed first, so the fix shows up as a clean diff.
+Both spec files were saved exactly as sent (tabs and all) and committed first, so the fix shows up as a clean diff
 (commit `bac0801`).
 
 ### 3a. PokéAPI test: fails every time

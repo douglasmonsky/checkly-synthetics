@@ -91,7 +91,8 @@ named after the file.
 Your PokéAPI test only makes API requests, which is why it sits in `multistep/`. If you would rather keep everything as
 Browser checks, move it to `browser/`; it passes there too.
 
-To try a test on your own machine first:
+To try a test on your own machine first (Node.js 24 is the safest choice: it is the version Checkly's runtime uses,
+and `npx playwright install` hung for us on Node.js 26 with this Playwright version):
 
 ```bash
 npx playwright install chromium
