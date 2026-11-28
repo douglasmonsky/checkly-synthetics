@@ -24,7 +24,8 @@ npx checkly login
 ```
 
 Store the API token as a secret. Leave the value off the command: the CLI asks for it with hidden input, so it stays
-out of your shell history.
+out of your shell history. Paste only the token itself (the 36-character value), without the word `Bearer`; the checks
+add that.
 
 ```bash
 npx checkly env add USER_API_TOKEN --secret
@@ -203,8 +204,10 @@ as you sent them.
 
 ## If something fails
 
-- **An API check returns 401.** The `USER_API_TOKEN` secret is missing or out of date. Check it exists with
-  `npx checkly env ls`, and set it again with `npx checkly env update USER_API_TOKEN --secret`.
+- **An API check returns 401.** Look at the response body in the result. `Unknown format - should be Bearer <API_KEY>`
+  means the `USER_API_TOKEN` secret does not exist yet (`npx checkly env ls` lists what does). `Unknown API key` means
+  it exists but holds the wrong value, for example with `Bearer` pasted in front. Set it again with
+  `npx checkly env update USER_API_TOKEN --secret`.
 - **An API check is slow or times out on its first run.** The profile API is hosted on Render, where an idle service
   can take a while to wake up. The automatic retry usually covers it. If it keeps happening, raise `maxResponseTime` in
   `api-checks/create-api-checks.ts`.
