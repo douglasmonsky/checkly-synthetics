@@ -1,0 +1,23 @@
+{
+  "name": "checkly-synthetics",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Synthetic monitoring as code with the Checkly CLI: Playwright checks picked up from one folder, and API checks generated from a JSON file.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "validate": "checkly validate",
+    "test": "checkly test",
+    "test:local": "playwright test",
+    "deploy:preview": "checkly deploy --preview",
+    "deploy": "checkly deploy"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "@types/node": "^24.0.0",
+    "checkly": "10.5.0",
+    "typescript": "^5.9.0"
+  }
+}
