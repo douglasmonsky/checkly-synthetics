@@ -336,7 +336,7 @@ of 3 once the correct secret was in place.
 ### A real deploy, read back through the CLI (1:38 pm)
 
 Testing and previewing leave one gap: nothing proves the deployed result until it is deployed. With the account
-owner's go-ahead the project was deployed, read back, and then removed again.
+owner's go-ahead the project was deployed to a test account and read back.
 
 ```
 $ npx checkly deploy --force
