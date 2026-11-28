@@ -202,3 +202,59 @@ Each API check carries `Authorization: Bearer {{USER_API_TOKEN}}` and three asse
 
 The token was deliberately not written into any file or command by the tooling. It goes in once, by hand, through the
 CLI's hidden prompt.
+
+## 6. Verifying on Checkly (1:21 pm)
+
+After `npx checkly login`:
+
+```
+$ npx checkly validate
+✔ Your project is valid.
+```
+
+```
+$ npx checkly deploy --preview
+  + EmailAlertChannel  email-raccoon                              alert-channels.ts
+  + BrowserCheck       tests/browser/automation-exercise.spec.ts  tests/playwright.group.check.ts
+  + MultiStepCheck     tests/multistep/pokeapi.spec.ts            tests/playwright.group.check.ts
+  + ApiCheck           users-28                                   api-checks/create-api-checks.ts
+  + ApiCheck           users-42                                   api-checks/create-api-checks.ts
+  + ApiCheck           users-64                                   api-checks/create-api-checks.ts
+  + CheckGroupV2       api-checks                                 api-checks/user-profiles.check.ts
+  + CheckGroupV2       playwright-checks                          tests/playwright.group.check.ts
+8 to create, 0 unchanged
+```
+
+This matches the offline check in step 5. The preview changes nothing in the account.
+
+### The two Playwright checks, on Checkly's infrastructure
+
+`npx checkly test` runs the checks on Checkly without deploying them. Four runs, both locations:
+
+| Run | Location | Browser check | Multistep check |
+|---|---|---|---|
+| 1 | eu-central-1 | ✔ 11s | ✔ 4s |
+| 2 | us-east-1 | ✔ 9s | ✔ 4s |
+| 3 | eu-central-1 | ✔ 10s | ✔ 4s |
+| 4 | eu-central-1 | ✔ 11s | ✔ 4s |
+
+The EU runs matter most: that is where the consent dialog can appear, and it could not be exercised from a US laptop.
+
+### The API checks without the secret: the failure the customer would see
+
+The first full run was made before the token was stored, on purpose. It shows what a missing secret looks like, which
+is the most likely first-day mistake:
+
+```
+✖ Tina Johnson profile (id 28) (335ms)
+    GET https://jsonmap-faiy.onrender.com/api/v1/items/user28
+      Authorization: *********
+    Status Code: 401 Unauthorized
+    Body: Unknown format - should be Bearer <API_KEY>
+    ✖ status code equals target "200". Received: 401.
+    ✖ JSON body property "$.id" equals target "28".
+    ✖ JSON body property "$.name" equals target "Tina Johnson".
+```
+
+Two useful things in that output: the Authorization header is masked in the result, and all three assertions are
+evaluated and reported. The README's troubleshooting section describes exactly this case.
