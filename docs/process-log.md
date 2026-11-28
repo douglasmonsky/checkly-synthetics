@@ -330,8 +330,54 @@ $ npx checkly test --location eu-central-1          $ npx checkly test --locatio
 5 passed, 5 total                                   5 passed, 5 total
 ```
 
-Counting every run on Checkly: the Browser and Multistep checks passed 6 times out of 6, and the API checks 3 times
-out of 3 once the correct secret was in place.
+Counting these test runs: the Browser and Multistep checks passed 6 times out of 6, and the API checks 3 times out
+of 3 once the correct secret was in place.
+
+### A real deploy, read back through the CLI (1:38 pm)
+
+Testing and previewing leave one gap: nothing proves the deployed result until it is deployed. With the account
+owner's go-ahead the project was deployed, read back, and then removed again.
+
+```
+$ npx checkly deploy --force
+Successfully deployed project "Synthetics"
+
+$ npx checkly alert-channels get 501993
+raccoon@checklyhq.com
+Type:            email
+Enabled events:  failure, recovery
+Subscriptions:   5          <- every check, as intended
+
+$ npx checkly checks run --check-id <...>      # run the deployed checks now, with their real alerting rules
+$ npx checkly checks list
+✔ 5 passing    (5 total checks)
+John Doe profile (id 42)             API         passing   10m
+Ruby Smith profile (id 64)           API         passing   10m
+Tina Johnson profile (id 28)         API         passing   10m
+browser/automation-exercise.spec.ts  BROWSER     passing   30m
+multistep/pokeapi.spec.ts            MULTI_STEP  passing   30m
+
+$ npx checkly alert-channels logs 501993
+No alert channel logs found.                   <- nothing failed, so nothing was sent
+```
+
+The two API checks that ran first got their status from Checkly's own scheduler, not from a manual run, which
+confirms the schedule works as well.
+
+### A fresh clone, the way the customer (or a reviewer) would start
+
+```
+$ git clone https://github.com/douglasmonsky/checkly-synthetics.git && cd checkly-synthetics
+$ npm ci                      added 245 packages
+$ npm run typecheck           ok
+$ npx checkly validate        ✔ Your project is valid.
+$ npx checkly test --list     5 checks listed in 2 groups
+$ npx checkly deploy --preview
+No changes. All 8 resources in the account match your code.
+```
+
+The last line is the point of monitoring as code: the repository and the account agree, and a deploy from a clean
+checkout changes nothing.
 
 ## 7. What was verified, and what was not
 
@@ -342,5 +388,6 @@ out of 3 once the correct secret was in place.
 | API checks are generated from the JSON | Deploy preview lists `users-28`, `users-42`, `users-64`; editing the file changed the check's name and assertion |
 | Assertions: 200, id and name match | Passing run above, plus the negative test |
 | The token is not in the repo | It was never written to a file; `git grep` for it over the history finds nothing |
-| Two groups, email channel on every check | Offline parse and `npx checkly deploy --preview` |
-| Not verified | A real deploy and a real alert email. The project was tested and previewed, not deployed, because a deployed check that fails would send mail to the customer's address. |
+| Two groups, email channel on every check | Offline parse, deploy preview, then a real deploy read back: 5 subscriptions on the email channel |
+| The repo works from a clean checkout | Fresh clone, `npm ci`, validate, and a deploy preview reporting no changes |
+| Not verified | A real alert email. No check failed while deployed, and forcing a failure would have sent mail to the customer's address. The channel's events and subscriptions were read back instead. |
