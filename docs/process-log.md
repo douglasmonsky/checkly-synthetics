@@ -384,7 +384,37 @@ No changes. All 8 resources in the account match your code.
 The last line is the point of monitoring as code: the repository and the account agree, and a deploy from a clean
 checkout changes nothing.
 
-## 7. What was verified, and what was not
+## 7. A review pass before sending (2:00 pm)
+
+With everything green, the repository went through one more review: every claim in the README was read against the
+code and against the CLI's own source (`node_modules/checkly`), the way a second engineer would review a reply before
+it goes to a customer. A passing setup can still tell the customer something that is not quite true.
+
+| Found | Fix |
+|---|---|
+| The README said to raise `maxResponseTime` in `create-api-checks.ts`, but the file never set it (it relied on the default) | The limits are now named constants in that file, so the instruction works as written |
+| "Retried once from the other location" and "alert on the first failure" were true only as defaults: the CLI's default retry, and the account's global alert settings | Both are now written out in `checkly.config.ts` (`retryStrategy`, `alertEscalationPolicy`), so the behaviour does not depend on account settings |
+| "Each check runs from Frankfurt and N. Virginia" read as if every run used both. Runs alternate between locations unless `runParallel` is set | Reworded |
+| "Nothing else to register" was missing a caveat: a spec outside `tests/browser/` and `tests/multistep/` matches neither pattern and is ignored | Said so in the README |
+| The billing note for Multistep checks had no source | Checked against the pricing page ("Each request counts as one run") and linked |
+| A comment said `logicalId` matches "the repo" to the project | Corrected: it identifies the project between deploys |
+| A note about a local `playwright install` hang, and a detail about the token's length | Removed from the README: neither helps the customer |
+| `.gitignore` allowed a `.env.example` that does not exist | Removed |
+
+Re-checked after the changes:
+
+```
+$ npm run typecheck                          ok
+$ npx checkly validate                       ✔ Your project is valid.
+$ npx checkly test                           5 passed, 5 total   (eu-central-1)
+$ npx checkly test --location us-east-1      5 passed, 5 total
+$ npx checkly deploy --preview               8 to create, 0 unchanged
+```
+
+An offline parse of the project confirms each of the five checks now carries the retry rule (single retry, other
+location) and the alert rule (run based, threshold 1), and is still subscribed to the email channel.
+
+## 8. What was verified, and what was not
 
 | Claim | How it was verified |
 |---|---|
@@ -395,4 +425,5 @@ checkout changes nothing.
 | The token is not in the repo | It was never written to a file; `git grep` for it over the history finds nothing |
 | Two groups, email channel on every check | Offline parse, deploy preview, then a real deploy read back: 5 subscriptions on the email channel |
 | The repo works from a clean checkout | Fresh clone, `npm ci`, validate, and a deploy preview reporting no changes |
+| Retry and alert rules are in code, not defaults | Offline parse after the review pass; all five checks pass from both locations with the rules set |
 | Not verified | A real alert email. No check failed while deployed, and forcing a failure would have sent mail to the customer's address. The channel's events and subscriptions were read back instead. |

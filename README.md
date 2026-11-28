@@ -24,8 +24,7 @@ npx checkly login
 ```
 
 Store the API token as a secret. Leave the value off the command: the CLI asks for it with hidden input, so it stays
-out of your shell history. Paste only the token itself (the 36-character value), without the word `Bearer`; the checks
-add that.
+out of your shell history. Paste only the token itself, without the word `Bearer`; the checks add that.
 
 ```bash
 npx checkly env add USER_API_TOKEN --secret
@@ -76,7 +75,8 @@ Deployed, that is five checks in two groups:
 | API checks | Ruby Smith profile (id 64) | API | every 10 min |
 | API checks | Tina Johnson profile (id 28) | API | every 10 min |
 
-Each check runs from Frankfurt (`eu-central-1`) and N. Virginia (`us-east-1`).
+Runs alternate between Frankfurt (`eu-central-1`) and N. Virginia (`us-east-1`), and a failed run is retried from the
+other one.
 
 This is what the deployed project looks like in Checkly:
 
@@ -86,18 +86,17 @@ This is what the deployed project looks like in Checkly:
 
 Drop a `.spec.ts` file into `tests/browser/` or `tests/multistep/` and deploy. There is nothing else to register: the
 group in [`tests/playwright.group.check.ts`](tests/playwright.group.check.ts) matches files by pattern, and the check is
-named after the file.
+named after the file. A spec anywhere else, including directly in `tests/`, is not picked up.
 
 | Your test... | Put it in | Why |
 |---|---|---|
 | opens a page (`page`) | `tests/browser/` | Runs in a real browser, with a trace, video and screenshots on failure |
-| only calls APIs (`request`) | `tests/multistep/` | No browser is started. Checkly bills it as API check runs (one per request) instead of a browser run, and the result shows each request and response |
+| only calls APIs (`request`) | `tests/multistep/` | No browser is started. Checkly [bills it](https://www.checklyhq.com/pricing/) as API check runs (one per request) instead of a browser run, and the result shows each request and response |
 
 Your PokéAPI test only makes API requests, which is why it sits in `multistep/`. If you would rather keep everything as
 Browser checks, move it to `browser/`; it passes there too.
 
-To try a test on your own machine first (Node.js 24 is the safest choice: it is the version Checkly's runtime uses,
-and `npx playwright install` hung for us on Node.js 26 with this Playwright version):
+To try a test on your own machine first (Node.js 24 is the safest choice: it is the version Checkly's runtime uses):
 
 ```bash
 npx playwright install chromium
@@ -153,8 +152,9 @@ Every check in the project, including any you add later, is subscribed to the em
 [`alert-channels.ts`](alert-channels.ts) through `alertChannels` in [`checkly.config.ts`](checkly.config.ts). You get
 one email when a check fails and one when it recovers.
 
-A failed run is retried once from the other location before it counts as a failure, so a single network blip does not
-email you.
+A failed run is retried once, straight away, from the other location before it counts as a failure, so a single
+network blip does not email you. The first run that still fails after its retry sends the email. Both rules are
+written out in `checkly.config.ts` (`retryStrategy` and `alertEscalationPolicy`).
 
 To add Slack, PagerDuty, SMS or a webhook, define the channel in `alert-channels.ts` and add it to the `alertChannels`
 list in `checkly.config.ts`.
@@ -204,6 +204,8 @@ as you sent them.
 | How often the Playwright checks run | `tests/playwright.group.check.ts` | every 30 min |
 | How often the API checks run | `api-checks/user-profiles.check.ts` | every 10 min |
 | Alert address | `alert-channels.ts` | raccoon@checklyhq.com |
+| Retries, and how soon to alert | `checkly.config.ts` → `retryStrategy`, `alertEscalationPolicy` | one retry, alert on the first failed run |
+| How slow an API response may be | `api-checks/create-api-checks.ts` → `MAX_RESPONSE_TIME` | 20 seconds |
 | Runtime (Node.js and Playwright versions) | `checkly.config.ts` → `checks.runtimeId` | `2026.04` (Playwright 1.58.2) |
 
 ## If something fails
@@ -213,8 +215,8 @@ as you sent them.
   it exists but holds the wrong value, for example with `Bearer` pasted in front. Set it again with
   `npx checkly env update USER_API_TOKEN --secret`.
 - **An API check is slow or times out on its first run.** The profile API is hosted on Render, where an idle service
-  can take a while to wake up. The automatic retry usually covers it. If it keeps happening, raise `maxResponseTime` in
-  `api-checks/create-api-checks.ts`.
+  can take a while to wake up. The automatic retry usually covers it. If it keeps happening, raise `MAX_RESPONSE_TIME` in
+  `api-checks/create-api-checks.ts` (20 seconds now; Checkly allows up to 30).
 - **A Playwright check fails.** Open the failed run in Checkly: Browser checks come with a trace, a video and
   screenshots, and Multistep checks show each step's request and response.
 - **Anything else.** Reply to our chat with the link to the failed run and we will take a look.
