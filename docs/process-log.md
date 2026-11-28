@@ -258,3 +258,89 @@ is the most likely first-day mistake:
 
 Two useful things in that output: the Authorization header is masked in the result, and all three assertions are
 evaluated and reported. The README's troubleshooting section describes exactly this case.
+
+### Storing the secret, and a stumble worth learning from (1:24 pm)
+
+The token was stored with `npx checkly env add USER_API_TOKEN --secret`, typed at the hidden prompt. The API checks
+still failed, but with a different body:
+
+```
+before the secret existed:   401   Unknown format - should be Bearer <API_KEY>
+after it was stored:         401   Unknown API key
+```
+
+The change in wording is the clue: the header now has the right format, so the secret is being filled in, but the
+value is not a key the API knows. A secret cannot be read back, so its **shape** was checked instead with a throwaway
+test run on Checkly that compared `process.env.USER_API_TOKEN` against the expected format and reported only the
+differences:
+
+```
+-   "length": 36,
+-   "looksLikeUuid": true,
++   "length": 9,
++   "looksLikeUuid": false,
+```
+
+The wrong value had been pasted. It was replaced with `npx checkly env update USER_API_TOKEN --secret` (`env add`
+refuses when the key already exists), and the throwaway test was deleted.
+
+This is exactly the mistake a customer could make, especially since their message writes the token as
+`Bearer <value>`. Two changes came out of it:
+
+- The README now says to paste only the 36-character value, without the word `Bearer`.
+- The troubleshooting section explains the two different 401 bodies and what each one means.
+
+### The API checks with the right secret
+
+```
+✔ John Doe profile (id 42) (251ms)
+    Status Code: 200 OK
+    Body: {"id":42,"name":"John Doe","profile_url":"https://jsonmap-faiy.onrender.com/api/v1/items/user42"}
+    ✔ status code equals target "200". Received: 200.
+    ✔ JSON body property "$.id" equals target "42". Received: 42.
+    ✔ JSON body property "$.name" equals target "John Doe". Received: John Doe.
+✔ Ruby Smith profile (id 64) (259ms)
+✔ Tina Johnson profile (id 28) (267ms)
+3 passed, 3 total
+```
+
+The response shape confirms the `$.id` and `$.name` paths that were assumed in step 5.
+
+### A negative test: can these checks fail?
+
+A check that cannot fail is not monitoring anything. One name in `users.json` was changed on purpose
+(`John Doe` → `John Doh`), the check was run, and the file was restored:
+
+```
+✔ status code equals target "200". Received: 200.
+✔ JSON body property "$.id" equals target "42". Received: 42.
+✖ JSON body property "$.name" equals target "John Doh". Received: John Doe.
+1 failed, 1 total
+```
+
+### Final run: all five checks, both locations (1:27 pm)
+
+```
+$ npx checkly test --location eu-central-1          $ npx checkly test --location us-east-1
+  ✔ John Doe profile (id 42) (233ms)                  ✔ John Doe profile (id 42) (176ms)
+  ✔ Ruby Smith profile (id 64) (167ms)                ✔ Ruby Smith profile (id 64) (163ms)
+  ✔ Tina Johnson profile (id 28) (340ms)              ✔ Tina Johnson profile (id 28) (90ms)
+  ✔ browser/automation-exercise.spec.ts (11s)         ✔ browser/automation-exercise.spec.ts (11s)
+  ✔ multistep/pokeapi.spec.ts (4s)                    ✔ multistep/pokeapi.spec.ts (4s)
+5 passed, 5 total                                   5 passed, 5 total
+```
+
+Counting every run on Checkly: the Browser and Multistep checks passed 6 times out of 6, and the API checks 3 times
+out of 3 once the correct secret was in place.
+
+## 7. What was verified, and what was not
+
+| Claim | How it was verified |
+|---|---|
+| Both Playwright tests pass | 10 local runs in a row (Browser test), then 6 runs on Checkly across two locations |
+| New specs are picked up without wiring | The throwaway `zz-diag.spec.ts` dropped into `tests/multistep/` ran as a check with no other change |
+| API checks are generated from the JSON | Deploy preview lists `users-28`, `users-42`, `users-64`; editing the file changed the check's name and assertion |
+| Assertions: 200, id and name match | Passing run above, plus the negative test |
+| The token is not in the repo | It was never written to a file; `git grep` for it over the history finds nothing |
+| Two groups, email channel on every check | Offline parse and `npx checkly deploy --preview` |
+| Not verified | A real deploy and a real alert email. The project was tested and previewed, not deployed, because a deployed check that fails would send mail to the customer's address. |
