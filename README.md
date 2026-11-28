@@ -78,6 +78,10 @@ Deployed, that is five checks in two groups:
 
 Each check runs from Frankfurt (`eu-central-1`) and N. Virginia (`us-east-1`).
 
+This is what the deployed project looks like in Checkly:
+
+![The Checkly dashboard after a deploy: the groups "API checks" and "Playwright checks", all five checks passing](docs/checkly-dashboard.png)
+
 ## Add a Playwright check
 
 Drop a `.spec.ts` file into `tests/browser/` or `tests/multistep/` and deploy. There is nothing else to register: the

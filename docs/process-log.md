@@ -364,6 +364,11 @@ No alert channel logs found.                   <- nothing failed, so nothing was
 The two API checks that ran first got their status from Checkly's own scheduler, not from a manual run, which
 confirms the schedule works as well.
 
+The test account was cleaned up after the read-back (`npx checkly destroy`), then the project was deployed once more
+at 1:44 pm to capture what the customer would see in the dashboard:
+
+![The Checkly dashboard: the groups "API checks" and "Playwright checks", all five checks passing](checkly-dashboard.png)
+
 ### A fresh clone, the way the customer (or a reviewer) would start
 
 ```
