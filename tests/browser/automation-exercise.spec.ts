@@ -28,6 +28,8 @@ test('add a product to the cart and reach the signup page', async ({ page }) => 
   });
 
   await test.step('add the Blue Top to the cart', async () => {
+    // Each product card holds two "Add to cart" links: this one, and a copy in the overlay
+    // that only shows on hover. Scoping to .productinfo picks the one that is always visible.
     await page.locator('div.productinfo a[data-product-id="1"]').click();
     await expect(page.getByRole('heading', { name: 'Added!' })).toBeVisible();
     // "Continue Shopping" is a <button>, not a link.
