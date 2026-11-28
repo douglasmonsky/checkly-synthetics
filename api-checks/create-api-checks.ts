@@ -11,7 +11,10 @@ export interface ProfileEntry {
 export interface ApiChecksFromJsonOptions {
   /** Absolute path to the JSON file. */
   jsonFile: string
-  /** The key in the file that holds the list, for example "users". */
+  /**
+   * The key in the file that holds the list, for example "users". It also prefixes each
+   * check's logical id ("users-42"), so use a different key for each file.
+   */
   listKey: string
   /** The group the generated checks join. */
   group: CheckGroupV2
@@ -21,6 +24,11 @@ export interface ApiChecksFromJsonOptions {
    */
   tokenVariable: string
 }
+
+// Response-time limits for every generated check, in milliseconds. These are Checkly's
+// defaults, written out so there is one obvious place to change them. 30000 is the maximum.
+const DEGRADED_RESPONSE_TIME = 5000
+const MAX_RESPONSE_TIME = 20000
 
 /**
  * Creates one API check per entry in a JSON file.
@@ -44,6 +52,8 @@ export function createApiChecksFromJson(options: ApiChecksFromJsonOptions): ApiC
       new ApiCheck(`${listKey}-${entry.id}`, {
         name: `${entry.name} profile (id ${entry.id})`,
         group,
+        degradedResponseTime: DEGRADED_RESPONSE_TIME,
+        maxResponseTime: MAX_RESPONSE_TIME,
         request: {
           method: 'GET',
           url: entry.profile_url,
