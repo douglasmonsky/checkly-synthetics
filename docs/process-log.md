@@ -1,5 +1,8 @@
 # Process log
 
+> This file is for the reviewers of the challenge, not for the customer. On a real ticket these notes would live in
+> the internal ticket, and the customer would get only the reply and the README.
+
 A running record of how this ticket was worked, in order. Times are local (EST), Saturday 28 November 2026.
 Every finding below comes from a command that was actually run; the output is quoted or summarised next to it.
 
@@ -414,6 +417,19 @@ $ npx checkly deploy --preview               8 to create, 0 unchanged
 An offline parse of the project confirms each of the five checks now carries the retry rule (single retry, other
 location) and the alert rule (run based, threshold 1), and is still subscribed to the email channel.
 
+Because the configuration changed, the final commit was deployed and read back once more (2:08 pm), then removed:
+
+```
+$ npx checkly deploy --force                  Successfully deployed project "Synthetics"
+$ npx checkly checks get <id> --output json   # one of the API checks
+retryStrategy:           SINGLE_RETRY, sameRegion false, baseBackoffSeconds 0
+alertSettings:           RUN_BASED, failedRunThreshold 1
+useGlobalAlertSettings:  false
+maxResponseTime:         20000
+$ npx checkly alert-channels list             raccoon@checklyhq.com   SUBS 5
+$ npx checkly checks run --tags cli           5 check sessions completed: 5 passed.
+```
+
 ## 8. What was verified, and what was not
 
 | Claim | How it was verified |
@@ -425,5 +441,5 @@ location) and the alert rule (run based, threshold 1), and is still subscribed t
 | The token is not in the repo | It was never written to a file; `git grep` for it over the history finds nothing |
 | Two groups, email channel on every check | Offline parse, deploy preview, then a real deploy read back: 5 subscriptions on the email channel |
 | The repo works from a clean checkout | Fresh clone, `npm ci`, validate, and a deploy preview reporting no changes |
-| Retry and alert rules are in code, not defaults | Offline parse after the review pass; all five checks pass from both locations with the rules set |
+| Retry and alert rules are in code, not defaults | Offline parse, then the final commit deployed and read back: single retry in the other location, alert on the first failed run, 5 subscriptions, 5 of 5 passing |
 | Not verified | A real alert email. No check failed while deployed, and forcing a failure would have sent mail to the customer's address. The channel's events and subscriptions were read back instead. |
