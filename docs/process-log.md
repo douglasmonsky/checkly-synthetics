@@ -1,0 +1,204 @@
+# Process log
+
+A running record of how this ticket was worked, in order. Times are local (EST), Saturday 28 November 2026.
+Every finding below comes from a command that was actually run; the output is quoted or summarised next to it.
+
+The order follows how a support ticket like this is normally handled:
+
+1. Read the request and split it into separate asks.
+2. Reproduce the reported problem with the customer's code, unchanged.
+3. Find the root cause of each failure (not just a change that makes it green).
+4. Build the smallest setup that meets every ask, using the product the way its docs recommend.
+5. Verify on the platform itself, not only on a laptop.
+6. Write the reply for the customer's medium (chat: short, answer first), and put the detail in the README.
+
+## 1. Reading the request (12:50 pm)
+
+The customer's message has one problem report and five setup asks:
+
+| # | Ask | Type |
+|---|-----|------|
+| 0 | Two Playwright checks don't pass | Bug report: reproduce and fix |
+| 1 | One folder for all Playwright tests; new ones picked up on deploy | Setup |
+| 2 | API checks generated from a JSON file by a reusable function; bearer token is sensitive | Setup + security |
+| 3 | API assertions: status 200, and the name and id match the JSON | Setup |
+| 4 | Two check groups: the two existing checks, and the generated API checks | Setup |
+| 5 | Email alert to raccoon@checklyhq.com on any failure | Setup |
+| 6 | Everything in a git repository | Setup |
+
+Things noticed on the first read, before touching anything:
+
+- **The bearer token was pasted into a support chat in plain text.** The customer says it is sensitive. Whatever we
+  build, the reply has to say: treat that token as exposed and rotate it. It must never be committed to the repo.
+- "Couldn't get them to pass" gives no error message. In a live chat the next question would be "what error do you
+  see?". Here the code is attached, so the faster route is to run it and see.
+- The second "Playwright check" never opens a browser (it only uses `request`). That affects which Checkly check type
+  fits best, so it is worth a note to the customer.
+- The profile URLs are on `onrender.com`. Free Render services sleep when idle and take a long time to answer the first
+  request. Worth measuring, because it changes sensible timeout and retry settings.
+
+## 2. Checking the current product docs (12:53 pm)
+
+The CLI moves quickly, so nothing was assumed from memory. Looked up on npm and in the docs:
+
+- `checkly` on npm: **10.5.0** (needs Node 22.13 or newer).
+- Current runtime **2026.04**: Node 24, Playwright **1.58.2**. Local Playwright is pinned to 1.58.2 so a local run
+  matches what Checkly runs.
+- `CheckGroupV2` is the current group construct. Two details that matter for this ticket:
+  - `browserChecks.testMatch` on a group turns every matching spec file into a browser check in that group. This is the
+    feature behind "one folder, new tests picked up on deploy".
+  - A group's `alertChannels` only override its checks' alert settings when `alertEscalationPolicy` is also set on the
+    group. Miss that and the email channel is created but nothing is wired to it.
+- API checks read remote variables with `{{NAME}}` in the URL, headers and assertions.
+- `npx checkly env add NAME --secret` stores a secret that is never shown again in the UI, the logs, the CLI or the API.
+  Leaving the value off the command makes the CLI prompt for it with hidden input, so it stays out of shell history.
+- `npx checkly test` runs the project's checks on Checkly's infrastructure without deploying anything, so no monitors
+  are created and no alerts are sent. That is the right tool for step 5.
+
+Docs pages read: constructs (check-group-v2, api-check, browser-check, email-alert-channel, project,
+alert-escalation-policy, retry-strategy), CLI (test, deploy, env, environment-variables), platform (runtimes, secrets).
+
+## 3. Reproducing with the customer's code, unchanged (12:55 pm)
+
+Both spec files were saved exactly as sent (tabs and all) and committed first, so the fix shows up as a clean diff.
+(commit `bac0801`).
+
+### 3a. PokéAPI test: fails every time
+
+```
+$ npx playwright test tests/pokeapi.spec.ts
+  1) get favorite pokemon and verify type › verify pokemon type
+     TypeError: apiRequestContext.get: Invalid URL
+     > 27 |     const response = await request.get(`${pokemonFormURL}`)
+```
+
+`pokemonFormURL` is not a URL. Rather than guess why, the three API responses the test reads were fetched directly:
+
+```
+GET /pokemon/25/        forms = [{"name": "pikachu", "url": ".../pokemon-form/25/"}]     <- a list
+GET /pokemon-form/25/   types = [{"slot": 1, "type": {"name": "electric", "url": "..."}}]  <- type is an object
+```
+
+Root causes:
+
+1. `pokemonForm.forms.url`: `forms` is a list, so `.url` is `undefined` and the next request is `GET undefined`.
+2. `types[0].type` is `{ name, url }`. Comparing that object with `'electric'` would have failed next.
+3. `expect(response).toBeOK()` is asynchronous and was not awaited, so a bad status would not stop the step.
+
+### 3b. Automation Exercise test: fails in different places
+
+First run:
+
+```
+Error: locator.click: Error: strict mode violation:
+  locator('div.productinfo a[data-product-id="1"]') resolved to 2 elements
+Test timeout of 30000ms exceeded.
+```
+
+Two "Add to cart" buttons for product 1 exist on the **home** page (featured items and the recommended carousel), and
+only one on the products page. So the test was still on the home page after clicking **Products**. Three more runs
+failed three times, twice like this and once with a plain click timeout. An intermittent failure needs evidence, not a
+retry, so the run was instrumented to log the address and the number of matching buttons after the click:
+
+```
+run 1  nav -> /products              matches=1
+run 2  nav -> /products              matches=1
+run 3  nav -> /#google_vignette      matches=2   <- page never changed
+```
+
+**Root cause 1: a Google full-screen ("vignette") ad.** The shop carries ads. Sometimes the click on Products opens an
+ad instead of the page, and the address becomes `/#google_vignette`.
+
+A note on tooling: the plan was to read the Playwright trace of the failed run, but the trace archives written under
+Node 26 would not open (the same zip problem had already hung `npx playwright install`, which was worked around by
+unpacking the browser by hand). Logging from inside the test gave the same answer. Checkly's runtime is Node 24, so
+this is a local-machine issue only and does not affect the customer.
+
+With the ad hosts blocked, a scripted walk through the rest of the flow printed what each locator in the test actually
+finds:
+
+```
+link  "Continue Shopping"   count=0      button "Continue Shopping"  count=1
+link  "Cart"                count=2      (header "Cart" and the dialog's "View Cart")
+link  "Register / Signup"   count=0      link "Register / Login"     count=1
+```
+
+**Root causes 2-4: three locators that do not match the page.** Any one of them would fail the test on its own.
+
+**Root cause 5: assertions that never run.** `expect(searchBar).toBeVisible;` has no `()` and no `await`. It is a
+property read, not a check. It also means nothing in the test waits for the products page to be ready.
+
+**Root cause 6: the consent check is a race.** `isVisible()` answers immediately. The consent dialog is loaded by a
+separate script after the page, and only for visitors in some regions. From a US connection it never showed (the test
+logged "GDPR does not apply."), but Checkly also runs from EU locations, so this path has to be handled properly.
+
+## 4. Fixing, and catching a fix that was not enough (1:05 pm)
+
+The first version of the fix blocked the ads, corrected the three locators and awaited the assertions. It was run five
+times before being trusted: **four of five runs failed**, now at a new place:
+
+```
+Error: expect(locator).toBeVisible() failed
+Locator: getByRole('heading', { name: 'Added!' })
+```
+
+The click on "Add to cart" happened and nothing came of it. Logging the page state at the moment of the click:
+
+```
+at click time: {"ready":"loading","jq":"undefined"}
+```
+
+**Root cause 7: the click lands before the page is ready.** The shop attaches the add-to-cart handler with jQuery once
+the page has loaded. The click was arriving while the document was still loading and jQuery was not yet defined, so it
+did nothing. The original test had the same race; its no-op assertions just hid it. The fix is to wait for the page to
+finish loading after the navigation (`page.waitForURL`).
+
+```
+$ npx playwright test tests/browser --repeat-each=10 --workers=1
+  10 passed (43.5s)
+```
+
+Lesson worth keeping: one green run is not proof for a test that failed intermittently. Repeat it.
+
+## 5. Building the setup (1:10 pm)
+
+Decisions, and the reason for each:
+
+| Decision | Why |
+|---|---|
+| `tests/` holds every Playwright spec; a `CheckGroupV2` beside them uses `testMatch` | This is the CLI feature for "pick up new tests on deploy". No per-test wiring to forget. |
+| `tests/browser/` and `tests/multistep/` | The PokéAPI test never opens a browser. As a Multistep check it is billed as API runs and shows each request. The folder name makes the choice obvious for the next test. |
+| One function, `createApiChecksFromJson()`, called from a `.check.ts` file | The customer asked for a reusable function. It takes the file, the list key, the group and the secret's name. |
+| Logical ids come from the entry's `id`, not its position | Reordering the JSON must not delete and recreate checks (and lose their history). |
+| The function validates the JSON and throws with the entry's position | A typo should fail the deploy with a readable message, not create a check that fails at 3 am. |
+| Token as a Checkly secret, referenced as `{{USER_API_TOKEN}}` | Never in git. Added with `npx checkly env add USER_API_TOKEN --secret`, which prompts with hidden input. |
+| Email channel listed once in `checkly.config.ts` → `checks.alertChannels` | "If any check fails" should cover checks added later, in a group or not. It also sidesteps the `CheckGroupV2` rule that group channels only apply when the group sets an escalation policy. |
+| Runtime pinned to `2026.04` | The tests were verified against Playwright 1.58.2. An account default that changes later should not change how they run. |
+| Two locations, Frankfurt and N. Virginia | One retry in another location needs a second location to retry from. |
+
+### Offline check before asking for any account access
+
+`npx checkly validate` needs a login. Before involving an account, the project was loaded with the CLI's own config
+loader and parser (the same calls `validate` makes) to print what a deploy would create:
+
+```
+check-group (2)                 api-checks, playwright-checks
+check (5)                       users-42, users-64, users-28            API         every 10 min   group api-checks
+                                tests/multistep/pokeapi.spec.ts          MULTI_STEP  every 30 min   group playwright-checks
+                                tests/browser/automation-exercise.spec.ts BROWSER    every 30 min   group playwright-checks
+alert-channel (1)               email-raccoon
+alert-channel-subscription (5)  one per check -> email-raccoon
+```
+
+Each API check carries `Authorization: Bearer {{USER_API_TOKEN}}` and three assertions (status 200, `$.id`, `$.name`).
+`npx tsc --noEmit` passes.
+
+### What could not be checked without credentials
+
+- The profile API answers `401 Missing Authorization header` without a token (0.3 s, so the service was awake). The
+  shape of a successful response, and therefore the `$.id` / `$.name` paths, still has to be confirmed with the token.
+- Everything that only shows on Checkly: the run from an EU location (consent dialog), the Multistep run, the secret
+  being filled in.
+
+The token was deliberately not written into any file or command by the tooling. It goes in once, by hand, through the
+CLI's hidden prompt.
